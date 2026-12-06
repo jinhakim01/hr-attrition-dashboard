@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -25,6 +25,13 @@
     <canvas id="cv"></canvas>
     <div class="badge mono"><span class="gold">●</span> <span id="badgeN">–</span> EMPLOYEES</div>
     <div class="tip mono" id="tip" hidden></div>
+      <div class="drill-card stage-card" id="drillCard">
+        <div class="mono label">선택한 그룹 이직률 · <span id="drillName">전체</span></div>
+        <div class="drill-row"><div class="drill-num mono gold" id="drillNum">–</div><div class="drill-x mono" id="drillX">–</div></div>
+        <div class="drill-bar"><div class="drill-fill" id="drillFill"></div><div class="drill-avg" id="drillAvg"><span class="mono">전체 평균</span></div></div>
+        <div class="mono small" id="drillMeta"></div>
+        <p class="note mono" id="drillWarn"></p>
+      </div>
   </div>
 
   <div class="steps">
@@ -119,14 +126,7 @@
       <div>
         <div class="mono label" style="margin-bottom:6px">어디부터 볼까 · 위험 그룹 TOP 5</div>
         <div class="seg-list" id="topSeg"></div>
-        <p class="mono small" style="margin-top:6px">30명 이상 그룹 중 전체 평균보다 더 많이 떠난 인원(초과 이직) 순. 클릭하면 왼쪽 계단에 적용됩니다.</p>
-      </div>
-      <div class="drill-card" id="drillCard">
-        <div class="mono label">선택한 그룹 이직률 · <span id="drillName">전체</span></div>
-        <div class="drill-row"><div class="drill-num mono gold" id="drillNum">–</div><div class="drill-x mono" id="drillX">–</div></div>
-        <div class="drill-bar"><div class="drill-fill" id="drillFill"></div><div class="drill-avg" id="drillAvg"><span class="mono">전체 평균</span></div></div>
-        <div class="mono small" id="drillMeta"></div>
-        <p class="note mono" id="drillWarn"></p>
+        <p class="mono small" style="margin-top:6px">30명 이상 그룹 중 전체 평균보다 더 많이 떠난 인원(초과 이직) 순. 클릭하면 왼쪽 계단과 결과 카드에 적용됩니다.</p>
       </div>
       <div class="filters mono" id="filters"></div>
       <p class="note mono">조건에 해당하는 그룹에서 관찰된 이직 비율입니다. 개별 직원의 이직 가능성을 예측한 값이 아닙니다.</p>
@@ -169,6 +169,6 @@
   <span>← → 키로 장면 이동</span>
 </footer>
 
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>

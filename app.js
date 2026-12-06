@@ -387,7 +387,7 @@ function stairSteps() {
 function layoutStair() {
   const steps = stairSteps();
   const blocks = steps.map(st => { const s = stat(st.emps); const cols = Math.max(2, Math.ceil(Math.sqrt(s.n * 1.15))); return { ...s, label: st.label, cols, rows: Math.ceil(s.n / cols) }; });
-  const gapCols = 5, top = 104, bottom = 110, side = 28;
+  const gapCols = 5, top = 300, bottom = 110, side = 28;
   const totalCols = blocks.reduce((a, b) => a + b.cols, 0) + gapCols * (blocks.length - 1);
   const step = Math.min((W - side * 2) / totalCols, (H - top - bottom) / blocks[0].rows, 14);
   const size = step * 0.72, base = H - bottom;
@@ -692,6 +692,7 @@ function setScene(n) {
   if (n === 1) countUp();
   if (n === 5) $$('[data-w]').forEach(el => { el.style.width = `${Math.min(100, +el.dataset.target)}%`; });
   hover = null; $('#tip').hidden = true;
+  $('#drillCard').classList.toggle('show', n === 7);
   render(n);
 }
 function initScroll() {
