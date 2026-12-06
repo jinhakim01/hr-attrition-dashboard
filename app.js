@@ -121,6 +121,7 @@ let prevOverlay = null;
 let animStart = 0;
 let hover = null;
 let flashIds = null, flashUntil = 0;
+let hollowSet = new Set();
 
 function resize() {
   const r = cv.getBoundingClientRect();
@@ -168,6 +169,11 @@ function frame(now) {
     d.c = [0, 1, 2].map(k => lerp(d.f.c[k], d.t.c[k], p));
     if (d.a <= 0.01) continue;
     const c = flashing && flashIds.has(d.i) && !d.e.left ? COL.text : d.c;
+    if (hollowSet.has(d.i)) {
+      ctx.strokeStyle = rgb(COL.gold, d.a); ctx.lineWidth = 1;
+      ctx.strokeRect(d.x + 0.5, d.y + 0.5, d.s - 1, d.s - 1);
+      continue;
+    }
     ctx.fillStyle = rgb(c, d.a);
     ctx.fillRect(d.x, d.y, d.s, d.s);
   }
@@ -266,51 +272,53 @@ function layoutBars(groups, cols, { pair = false } = {}) {
 
 const DIM_KEY = { grade: 'grade', dept: 'dept', job: 'job' };
 
-// building: floors stacked, left wing = overtime, right wing = no overtime
-function layoutBuilding(dim = 'grade', { styleFn = baseStyle, hollowN = 0 } = {}) {
+// building: floors stacked; each floor = two "tanks" of equal height
+// left = overtime, right = no overtime. Width shows headcount, the gold level shows the attrition rate.
+function layoutBuilding(dim = 'grade', { styleFn = baseStyle } = {}) {
   const key = DIM_KEY[dim];
   let floors = uniq(dots.map(d => d.e), key).map(k => ({ k, items: dots.filter(d => d.e[key] === k) }));
   if (dim === 'grade') floors.sort((a, b) => a.k.localeCompare(b.k));          // G1 first = bottom
   else floors.sort((a, b) => b.items.length - a.items.length);                 // largest at bottom
   floors.forEach(f => { f.ot = f.items.filter(d => d.e.ot); f.no = f.items.filter(d => !d.e.ot); });
 
-  const gutter = dim === 'grade' ? 64 : 186, band = 18, top = 72, bottom = 52, right = 20;
+  const gutter = dim === 'grade' ? 56 : 186, band = 22, top = 78, bottom = 52, right = 58, gapCols = 7;
   let best = null;
-  for (let C = 8; C <= 70; C++) {
-    const rows = floors.reduce((s, f) => s + Math.max(1, Math.ceil(f.ot.length / C), Math.ceil(f.no.length / C)), 0);
-    const step = Math.min((W - gutter - right) / (2 * C + 3), (H - top - bottom - floors.length * band) / rows);
-    if (!best || step > best.step) best = { C, step };
+  for (let R = 4; R <= 30; R++) {
+    const otC = Math.max(...floors.map(f => Math.max(1, Math.ceil(f.ot.length / R))));
+    const noC = Math.max(...floors.map(f => Math.max(1, Math.ceil(f.no.length / R))));
+    const step = Math.min((W - gutter - right) / (otC + gapCols + noC), (H - top - bottom - floors.length * band) / (floors.length * R));
+    if (!best || step > best.step) best = { R, otC, step };
   }
-  const { C, step } = best; const size = step * 0.72;
-  const targets = new Map(), labels = [], frames = [], hits = [], hollow = [];
-  const xL = gutter, xR = gutter + (C + 3) * step, wingW = C * step - (step - size);
+  const { R, otC, step } = best; const size = step * 0.72;
+  const targets = new Map(), labels = [], frames = [], hits = [];
+  const xL = gutter, xR = gutter + (otC + gapCols) * step;
   let y = H - bottom;
   const buildingBottom = y;
-  floors.forEach((f, fi) => {
-    const rows = Math.max(1, Math.ceil(f.ot.length / C), Math.ceil(f.no.length / C));
-    fillBlock(targets, f.ot, C, xL, y, step, size, styleFn);
-    fillBlock(targets, f.no, C, xR, y, step, size, styleFn);
-    if (fi === 0 && hollowN > 0) {
-      // scenario scale: hollow squares continue the overtime wing upward
-      for (let k = 0; k < hollowN; k++) {
-        const idx = f.ot.length + k, col = idx % C, row = Math.floor(idx / C);
-        hollow.push({ x: xL + col * step, y: y - (row + 1) * step, s: size });
-      }
+  floors.forEach(f => {
+    const tankTop = y - R * step;
+    const wings = [
+      { list: f.ot, x: xL, name: '야근', color: COL.gold },
+      { list: f.no, x: xR, name: '야근 안 함', color: COL.sub },
+    ];
+    for (const w of wings) {
+      const cols = Math.max(1, Math.ceil(w.list.length / R));
+      fillBlock(targets, w.list, cols, w.x, y, step, size, styleFn);
+      const s = stat(w.list.map(d => d.e)), wingW = cols * step - (step - size);
+      // gold level = leavers / columns rows = rate × tank height
+      const ly = y - (s.l / cols) * step;
+      frames.push({ type: 'line', x1: w.x - 2, x2: w.x + wingW + 2, y1: ly, y2: ly, color: w.color });
+      labels.push({ x: w.x + wingW + 6, y: ly, text: pct(s.r), base: 'middle', color: w.color, size: 12, weight: 500 });
+      labels.push({ x: w.x, y: tankTop - 6, text: `${w.name} ${fmt(s.n)}명`, color: COL.sub, size: 10 });
+      hits.push({ x: w.x, y: tankTop, w: wingW, h: R * step, text: `${f.k} · ${w.name}\n인원 ${fmt(s.n)}명 · 이직 ${fmt(s.l)}명\n이직률 ${pct(s.r)}` });
     }
-    const so = stat(f.ot.map(d => d.e)), sn = stat(f.no.map(d => d.e));
-    const top_ = y - rows * step;
-    labels.push({ x: gutter - 14, y: y - (rows * step) / 2, text: f.k, align: 'right', base: 'middle', color: COL.text, size: dim === 'grade' ? 12 : 10.5 });
-    labels.push({ x: xL, y: top_ - 5, text: `야근 ${so.l}/${so.n} · ${pct(so.r)}`, color: COL.gold, size: 10.5 });
-    labels.push({ x: xR, y: top_ - 5, text: `비야근 ${sn.l}/${sn.n} · ${pct(sn.r)}`, color: COL.sub, size: 10.5 });
-    hits.push({ x: xL, y: top_, w: wingW, h: rows * step, text: `${f.k} · 야근\n인원 ${so.n}명 · 이직 ${so.l}명\n이직률 ${pct(so.r)}`, floor: fi, wing: 'ot' });
-    hits.push({ x: xR, y: top_, w: wingW, h: rows * step, text: `${f.k} · 비야근\n인원 ${sn.n}명 · 이직 ${sn.l}명\n이직률 ${pct(sn.r)}`, floor: fi, wing: 'no' });
-    frames.push({ type: 'line', x1: gutter - 6, x2: xR + wingW + 6, y1: y + 2, y2: y + 2, color: COL.frame });
-    y = top_ - band;
+    labels.push({ x: gutter - 12, y: y - (R * step) / 2, text: f.k, align: 'right', base: 'middle', color: COL.text, size: dim === 'grade' ? 12 : 10.5 });
+    frames.push({ type: 'line', x1: gutter - 6, x2: W - 8, y1: y + 2, y2: y + 2, color: COL.frame });
+    y = tankTop - band;
   });
-  frames.push({ x: gutter - 6, y: y + band - 22, w: xR + wingW + 12 - gutter, h: buildingBottom - (y + band - 22) + 4, color: COL.frame });
-  labels.push({ x: xL, y: y + band - 30, text: 'OVERTIME', color: COL.gold, size: 10.5 });
-  labels.push({ x: xR, y: y + band - 30, text: 'NO OVERTIME', color: COL.sub, size: 10.5 });
-  return { targets, overlay: { labels, frames, hits, hollow }, floors };
+  labels.push({ x: xL, y: y + band - 22, text: '야근', color: COL.gold, size: 12, weight: 500 });
+  labels.push({ x: xR, y: y + band - 22, text: '야근 안 함', color: COL.sub, size: 12, weight: 500 });
+  labels.push({ x: W - 8, y: y + band - 22, text: '골드 수위 = 이직률', align: 'right', color: COL.sub, size: 10 });
+  return { targets, overlay: { labels, frames, hits, hollow: [] }, floors, buildingBottom };
 }
 
 /* ───────────────────────── 4. STATE & SCENES ───────────────────────── */
@@ -335,15 +343,20 @@ function scenarioNumbers() {
 }
 
 function scenarioLayout() {
-  const sc = scenarioNumbers();
   return layoutBuilding('grade', {
     styleFn: d => isFocus(d.e) ? { c: d.e.left ? COL.gold : COL.sub, a: 1 } : { c: d.e.left ? COL.gold : COL.stay, a: 0.4 },
-    hollowN: Math.round(sc.saved),
   });
+}
+// the top-most gold squares of the G1 overtime tank become outlines: the solid gold level drops
+function scenarioHollow() {
+  const n = Math.round(scenarioNumbers().saved);
+  const leavers = dots.filter(d => isFocus(d.e) && d.e.left).sort((a, b) => a.i - b.i);   // fill order
+  return new Set(n > 0 ? leavers.slice(-n).map(d => d.i) : []);
 }
 
 function render(scene, opts = {}) {
   clearTimeout(leaveTimer);
+  hollowSet = new Set();
   document.getElementById('stage').classList.toggle('dim', scene === 9);
   let L;
   switch (scene) {
@@ -373,7 +386,7 @@ function render(scene, opts = {}) {
     case 5:
       L = layoutBuilding('grade', { styleFn: d => isFocus(d.e) ? { c: d.e.left ? COL.gold : COL.sub, a: 1 } : { c: d.e.left ? COL.gold : COL.stay, a: 0.4 } });
       break;
-    case 6: L = scenarioLayout(); break;
+    case 6: L = scenarioLayout(); hollowSet = scenarioHollow(); break;
     case 7:
       L = layoutBuilding('grade', { styleFn: d => filterMatch(d.e) ? { c: d.e.left ? COL.gold : COL.sub, a: 1 } : { c: d.e.left ? COL.gold : COL.stay, a: 0.35 } });
       flashIds = new Set(dots.filter(d => filterMatch(d.e)).map(d => d.i)); flashUntil = performance.now() + DUR + 300;
@@ -549,7 +562,7 @@ function initControls() {
   // slider moves only the hollow squares; dots stay put
   const onScenario = () => {
     updateScenario();
-    if (state.scene === 6) overlay.hollow = scenarioLayout().overlay.hollow;
+    if (state.scene === 6) hollowSet = scenarioHollow();
   };
   $('#ratio').addEventListener('input', e => { state.ratio = +e.target.value / 100; onScenario(); });
   $('#cost').addEventListener('input', e => { state.cost = +e.target.value / 100; onScenario(); });

@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/wanteddev/wanted-sans@v1.0.3/packages/wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.min.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -56,7 +56,7 @@
     <section class="step" data-scene="3">
       <div class="step-label mono">03 / 09 — WHY</div>
       <h2 class="msg">모든 직급에서 야근자의 이직률이 더 높다</h2>
-      <p class="body">블록을 쌓아 건물로 만들었습니다. 각 층의 왼쪽은 야근하는 직원, 오른쪽은 야근하지 않는 직원입니다.</p>
+      <p class="body">층마다 두 개의 탱크가 있습니다. 왼쪽은 야근하는 직원, 오른쪽은 야근하지 않는 직원입니다. 탱크 높이는 모두 같고, 폭이 인원수입니다. <span class="gold">골드가 차오른 수위가 곧 이직률</span>입니다. 모든 층에서 왼쪽 수위가 더 높습니다.</p>
       <div class="seg mono" id="dimSeg">
         <button data-dim="grade" class="on">직급</button>
         <button data-dim="dept">부서</button>
@@ -109,7 +109,7 @@
         <div><div class="mono label">전체 이직률</div><div class="kpi-num mono" id="outRate" style="font-size:clamp(20px,2vw,28px)">–</div></div>
         <div id="netWrap" hidden><div class="mono label">순편익</div><div class="kpi-num mono" id="outNet">–</div></div>
       </div>
-      <p class="note mono">정책 대상의 이직률이 G1 비야근 그룹과 같아진다는 가정입니다. 인과적 효과 예측이 아닙니다. 골드 테두리 빈 사각형은 특정 직원이 아니라 규모를 나타냅니다. 금액은 시트 원본 급여 단위입니다.</p>
+      <p class="note mono">정책 대상의 이직률이 G1 비야근 그룹과 같아진다는 가정입니다. 인과적 효과 예측이 아닙니다. G1 야근 탱크의 골드 일부가 빈 사각형으로 바뀌며, 꽉 찬 골드의 수위가 비야근 수준으로 내려갑니다. 빈 사각형은 특정 직원이 아니라 가정상 회피 가능한 규모입니다. 금액은 시트 원본 급여 단위입니다.</p>
     </section>
 
     <!-- 7 -->
@@ -159,6 +159,6 @@
   <span>← → 키로 장면 이동</span>
 </footer>
 
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>
