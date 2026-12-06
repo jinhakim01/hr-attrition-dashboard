@@ -274,7 +274,7 @@ function layoutBuilding(dim = 'grade', { styleFn = baseStyle, hollowN = 0 } = {}
   else floors.sort((a, b) => b.items.length - a.items.length);                 // largest at bottom
   floors.forEach(f => { f.ot = f.items.filter(d => d.e.ot); f.no = f.items.filter(d => !d.e.ot); });
 
-  const gutter = dim === 'grade' ? 64 : 186, band = 18, top = 58, bottom = 52, right = 20;
+  const gutter = dim === 'grade' ? 64 : 186, band = 18, top = 72, bottom = 52, right = 20;
   let best = null;
   for (let C = 8; C <= 70; C++) {
     const rows = floors.reduce((s, f) => s + Math.max(1, Math.ceil(f.ot.length / C), Math.ceil(f.no.length / C)), 0);
