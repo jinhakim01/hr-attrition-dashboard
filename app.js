@@ -337,7 +337,7 @@ function scenarioNumbers() {
 function scenarioLayout() {
   const sc = scenarioNumbers();
   return layoutBuilding('grade', {
-    styleFn: d => isFocus(d.e) ? { c: d.e.left ? COL.gold : COL.sub, a: 1 } : { c: d.e.left ? COL.gold : COL.stay, a: 0.3 },
+    styleFn: d => isFocus(d.e) ? { c: d.e.left ? COL.gold : COL.sub, a: 1 } : { c: d.e.left ? COL.gold : COL.stay, a: 0.4 },
     hollowN: Math.round(sc.saved),
   });
 }
@@ -371,11 +371,11 @@ function render(scene, opts = {}) {
       break;
     }
     case 5:
-      L = layoutBuilding('grade', { styleFn: d => isFocus(d.e) ? { c: d.e.left ? COL.gold : COL.sub, a: 1 } : { c: d.e.left ? COL.gold : COL.stay, a: 0.15 } });
+      L = layoutBuilding('grade', { styleFn: d => isFocus(d.e) ? { c: d.e.left ? COL.gold : COL.sub, a: 1 } : { c: d.e.left ? COL.gold : COL.stay, a: 0.4 } });
       break;
     case 6: L = scenarioLayout(); break;
     case 7:
-      L = layoutBuilding('grade', { styleFn: d => filterMatch(d.e) ? { c: d.e.left ? COL.gold : COL.sub, a: 1 } : { c: d.e.left ? COL.gold : COL.stay, a: 0.12 } });
+      L = layoutBuilding('grade', { styleFn: d => filterMatch(d.e) ? { c: d.e.left ? COL.gold : COL.sub, a: 1 } : { c: d.e.left ? COL.gold : COL.stay, a: 0.35 } });
       flashIds = new Set(dots.filter(d => filterMatch(d.e)).map(d => d.i)); flashUntil = performance.now() + DUR + 300;
       break;
     case 8: case 9:
