@@ -625,16 +625,30 @@ function buildFilters() {
   }
   updateDrill();
 }
+let drillShown = null;
 function updateDrill() {
   const g = D.emps.filter(filterMatch), s = stat(g);
   const avg = k => g.length ? (g.reduce((a, e) => a + e[k], 0) / g.length) : 0;
-  $('#drill').innerHTML = `
-    <div><div class="mono label">선택한 그룹 이직률</div><div class="kpi-num mono gold">${s.n ? pct(s.r) : '–'}</div>
-      <div class="mono small">전체 평균 ${pct(S.rate)}의 ${s.n && S.rate ? (s.r / S.rate).toFixed(1) : '–'}배</div></div>
-    <div><div class="mono label">인원 · 이직자 · 이직자 중 비중</div><div class="mono" style="font-size:18px;margin-top:6px">${fmt(s.n)}명 · ${fmt(s.l)}명 · ${pct(s.l / S.L)}</div>
-      <div class="mono small" style="margin-top:6px">평균 근속 ${avg('tenure').toFixed(1)}년 · 직무만족 ${avg('jsat').toFixed(2)} · 워라밸 ${avg('wlb').toFixed(2)}</div></div>`;
+  const names = FILTERS.filter(([k]) => state.filters[k] !== '전체')
+    .map(([k]) => k === 'ot' ? (state.filters[k] === 'Yes' ? '야근함' : '야근 안 함') : state.filters[k]);
+  $('#drillName').textContent = names.length ? names.join(' · ') : '전체';
+  const r = s.n ? s.r : 0, ratio = s.n && S.rate ? r / S.rate : 0;
+  $('#drillX').innerHTML = s.n ? `평균의 <b>${ratio.toFixed(1)}배</b>` : '';
+  $('#drillFill').style.width = `${Math.min(100, r * 100)}%`;
+  $('#drillAvg').style.left = `${S.rate * 100}%`;
+  $('#drillMeta').textContent = `${fmt(s.n)}명 중 ${fmt(s.l)}명 이직 · 전체 이직자의 ${pct(s.l / S.L)} · 평균 근속 ${avg('tenure').toFixed(1)}년`;
   $('#drillWarn').textContent = s.n < 30 ? `주의: 표본이 ${s.n}명으로 적어 해석에 주의가 필요합니다.` : '';
   $('#drillWarn').classList.toggle('gold', s.n < 30);
+  // count-up from previous value + pulse
+  const el = $('#drillNum'), from = drillShown ?? r, t0 = performance.now(), dur = reduceMotion ? 0 : 650;
+  drillShown = r;
+  if (!s.n) { el.textContent = '–'; return; }
+  const tick = now => { const p = dur ? Math.min(1, (now - t0) / dur) : 1; el.textContent = pct(from + (r - from) * ease(p)); if (p < 1) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  if (from !== r && !reduceMotion) {
+    const c = $('#drillCard'); c.classList.add('pulse');
+    clearTimeout(updateDrill.t); updateDrill.t = setTimeout(() => c.classList.remove('pulse'), 60);
+  }
 }
 
 function buildTopSegments() {
