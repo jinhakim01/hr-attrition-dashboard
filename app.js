@@ -122,6 +122,12 @@ let animStart = 0;
 let hover = null;
 let flashIds = null, flashUntil = 0;
 let hollowSet = new Set();
+let tilt = null;        // scene 1: stayer mass tips over before it drops {start, px, py}
+let shakeAt = 0;        // scene 1: landing thud
+const rnd = (i, k = 0) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+const easeIn = t => t * t * t;
+// gravity: accelerate down, then a small rebound on landing
+const dropEase = t => t < 0.72 ? (t / 0.72) ** 2 : 1 - 0.045 * Math.sin(Math.PI * (t - 0.72) / 0.28);
 
 function resize() {
   const r = cv.getBoundingClientRect();
@@ -145,6 +151,8 @@ function applyLayout(layout, { instant = false } = {}) {
     d.f = { x: d.x, y: d.y, s: d.s, c: d.c.slice(), a: d.a };
     d.t = t;
     d.delay = instant || reduceMotion ? 0 : (rank.get(i) / dots.length) * STAGGER;
+    d.dur = DUR; d.ez = ease;
+    if (layout.timing && !instant && !reduceMotion) Object.assign(d, layout.timing(d));
   }
   // reduced motion: move instantly, still change colour
   if (reduceMotion) for (const d of dots) { d.f.x = d.t.x; d.f.y = d.t.y; d.f.s = d.t.s; }
@@ -161,21 +169,45 @@ function frame(now) {
   drawOverlay(overlay, ease(Math.max(0, (g - 0.35) / 0.65)));
 
   const flashing = flashIds && now < flashUntil;
+  // landing thud: a short shake of the whole canvas
+  const since = now - shakeAt, shaking = shakeAt && since > 0 && since < 220;
+  ctx.save();
+  if (shaking) ctx.translate((rnd(now | 0) - 0.5) * 4 * (1 - since / 220), (rnd(now | 0, 1) - 0.5) * 4 * (1 - since / 220));
+  // tilt angle: tips over for 380ms, rights itself while falling
+  let ang = 0;
+  if (tilt) {
+    const t = now - tilt.start;
+    ang = t < 380 ? -0.05 * ease(t / 380) : t < 1250 ? -0.05 * (1 - easeIn(Math.min(1, (t - 380) / 870))) : 0;
+  }
+  const ca = Math.cos(ang), sa = Math.sin(ang);
   for (const d of dots) {
     if (!d.t) continue;
-    const p = ease(Math.min(1, Math.max(0, (now - animStart - d.delay) / DUR)));
+    const p = (d.ez || ease)(Math.min(1, Math.max(0, (now - animStart - d.delay) / (d.dur || DUR))));
     d.x = lerp(d.f.x, d.t.x, p); d.y = lerp(d.f.y, d.t.y, p); d.s = lerp(d.f.s, d.t.s, p);
     d.a = lerp(d.f.a, d.t.a, p);
     d.c = [0, 1, 2].map(k => lerp(d.f.c[k], d.t.c[k], p));
     if (d.a <= 0.01) continue;
     const c = flashing && flashIds.has(d.i) && !d.e.left ? COL.text : d.c;
+    let x = d.x, y = d.y;
+    if (ang && !d.e.left) { const dx = x - tilt.px, dy = y - tilt.py; x = tilt.px + dx * ca - dy * sa; y = tilt.py + dx * sa + dy * ca; }
     if (hollowSet.has(d.i)) {
       ctx.strokeStyle = rgb(COL.gold, d.a); ctx.lineWidth = 1;
-      ctx.strokeRect(d.x + 0.5, d.y + 0.5, d.s - 1, d.s - 1);
+      ctx.strokeRect(x + 0.5, y + 0.5, d.s - 1, d.s - 1);
       continue;
     }
     ctx.fillStyle = rgb(c, d.a);
-    ctx.fillRect(d.x, d.y, d.s, d.s);
+    ctx.fillRect(x, y, d.s, d.s);
+  }
+  ctx.restore();
+  // scene 7: staircase blocks drawn as squares, popping in one block after another
+  for (const b of overlay.stair || []) {
+    const a = Math.min(1, Math.max(0, (now - animStart - 350 - b.delay) / 450));
+    if (a <= 0) continue;
+    for (let k = 0; k < b.n; k++) {
+      const col = k % b.cols, row = Math.floor(k / b.cols);
+      ctx.fillStyle = rgb(k < b.l ? COL.gold : (b.hi ? COL.sub : COL.stay), a);
+      ctx.fillRect(b.x + col * b.step, b.base - (row + 1) * b.step, b.size, b.size);
+    }
   }
   // hollow squares (scenario scale) — drawn on top
   const ho = overlay.hollow || [];
@@ -219,26 +251,43 @@ function fillBlock(targets, list, cols, x0, yBottom, step, size, style) {
 
 const baseStyle = d => ({ c: d.e.left ? COL.gold : COL.stay, a: 1 });
 
-function layoutHeap({ leaversOut = false } = {}) {
-  const targets = new Map();
+function heapGeom() {
   const cols = Math.max(30, Math.round(Math.sqrt(dots.length * (W / H)) * 0.9));
   const rows = Math.ceil(dots.length / cols);
   const step = Math.min((W * 0.78) / cols, (H * 0.7) / rows);
-  const size = step * 0.72;
-  const x0 = (W - cols * step) / 2, yB = (H + rows * step) / 2;
-  const stayers = dots.filter(d => !d.e.left);
-  // stayers fill top area, leavers the bottom rows (same block)
-  fillBlock(targets, dots, cols, x0, yB, step, size, d => ({ c: leaversOut || d.e.left ? (d.e.left ? COL.gold : COL.stay) : COL.stay, a: 1 }));
-  if (leaversOut) {
-    let k = 0;
-    for (const d of dots) {
-      if (!d.e.left) continue;
-      const t = targets.get(d.i);
-      targets.set(d.i, { ...t, x: -40 - (k % 12) * step * 1.5, c: COL.gold, a: 1 });
-      k++;
-    }
+  return { cols, rows, step, size: step * 0.72, x0: (W - cols * step) / 2, yB: (H + rows * step) / 2 };
+}
+const emptyOverlay = () => ({ labels: [], frames: [], hits: [], hollow: [] });
+
+// mode 'all': everyone in one block, leavers lit gold at the bottom
+// mode 'scatter': leavers drift off to the left one by one, fading
+// mode 'collapse': stayers drop down to fill the gaps; leavers stay gone
+function layoutHeap(mode = 'all') {
+  const g = heapGeom(), targets = new Map();
+  fillBlock(targets, dots, g.cols, g.x0, g.yB, g.step, g.size, baseStyle);
+  if (mode === 'all') return { targets, overlay: emptyOverlay() };
+  for (const d of dots) {
+    if (!d.e.left) continue;
+    const t = targets.get(d.i);
+    targets.set(d.i, { ...t, x: -40 - rnd(d.i, 1) * W * 0.35, y: t.y + (rnd(d.i, 2) - 0.5) * H * 0.45, a: 0 });
   }
-  return { targets, overlay: { labels: [], frames: [], hits: [], hollow: [] }, stayers };
+  if (mode === 'scatter') {
+    return { targets, overlay: emptyOverlay(),
+      timing: d => d.e.left ? { delay: rnd(d.i, 3) * 2200, dur: 1500 + rnd(d.i, 4) * 1100, ez: easeIn } : { delay: 0, dur: 1 } };
+  }
+  // collapse: each column falls straight down under gravity, filling the holes the leavers left
+  const byCol = new Map();
+  for (const d of dots) {
+    if (d.e.left) continue;
+    const t = targets.get(d.i), col = Math.round((t.x - g.x0) / g.step);
+    (byCol.get(col) || byCol.set(col, []).get(col)).push([d, t]);
+  }
+  for (const list of byCol.values()) {
+    list.sort((a, b) => b[1].y - a[1].y);                       // bottom first
+    list.forEach(([d, t], k) => targets.set(d.i, { ...t, y: g.yB - (k + 1) * g.step, c: COL.stay, a: 1 }));
+  }
+  return { targets, overlay: emptyOverlay(), geom: g,
+    timing: d => d.e.left ? { delay: 0, dur: 1 } : { delay: 260 + rnd(d.i, 5) * 40, dur: 900, ez: dropEase } };
 }
 
 // groups: [{key, label, sub, items:[dot], hi:bool, pairStart:bool}]
@@ -321,6 +370,74 @@ function layoutBuilding(dim = 'grade', { styleFn = baseStyle } = {}) {
   return { targets, overlay: { labels, frames, hits, hollow: [] }, floors, buildingBottom };
 }
 
+// scene 7: narrowing staircase. Block 0 = every employee (real dots); each later block adds one condition.
+const FILTER_ORDER = ['grade', 'ot', 'tenureBand', 'ageBand', 'dept'];
+const otLabel = v => v === 'Yes' ? '야근함' : '야근 안 함';
+function stairSteps() {
+  const steps = [{ label: '전체', emps: D.emps }];
+  let cur = D.emps;
+  for (const k of FILTER_ORDER) {
+    const v = state.filters[k];
+    if (v === '전체') continue;
+    cur = cur.filter(e => k === 'ot' ? (v === 'Yes') === e.ot : e[k] === v);
+    steps.push({ label: `+ ${k === 'ot' ? otLabel(v) : v}`, emps: cur });
+  }
+  return steps;
+}
+function layoutStair() {
+  const steps = stairSteps();
+  const blocks = steps.map(st => { const s = stat(st.emps); const cols = Math.max(2, Math.ceil(Math.sqrt(s.n * 1.15))); return { ...s, label: st.label, cols, rows: Math.ceil(s.n / cols) }; });
+  const gapCols = 5, top = 104, bottom = 110, side = 28;
+  const totalCols = blocks.reduce((a, b) => a + b.cols, 0) + gapCols * (blocks.length - 1);
+  const step = Math.min((W - side * 2) / totalCols, (H - top - bottom) / blocks[0].rows, 14);
+  const size = step * 0.72, base = H - bottom;
+  const targets = new Map(), labels = [], frames = [], hits = [], stair = [];
+  let x = (W - totalCols * step) / 2;
+  blocks.forEach((b, i) => {
+    const last = i === blocks.length - 1 && i > 0;
+    if (i === 0) fillBlock(targets, dots, b.cols, x, base, step, size, d => ({ c: d.e.left ? COL.gold : COL.stay, a: 1 }));
+    else stair.push({ x, base, cols: b.cols, n: b.n, l: b.l, step, size, delay: (i - 1) * 420, hi: last });
+    const w = b.cols * step - (step - size), cx = x + w / 2;
+    labels.push({ x: cx, y: base + 20, text: b.label, align: 'center', color: COL.text, size: 11.5 });
+    labels.push({ x: cx, y: base + 37, text: `${fmt(b.n)}명`, align: 'center', size: 10.5 });
+    labels.push({ x: cx, y: base + 58, text: b.n ? pct(b.r) : '–', align: 'center', color: last || i === 0 ? (last ? COL.gold : COL.sub) : COL.text, size: last ? 16 : 13, weight: 500 });
+    if (i > 0) labels.push({ x: x - (gapCols * step) / 2, y: base + 58, text: '→', align: 'center', size: 12 });
+    hits.push({ x, y: base - b.rows * step, w, h: b.rows * step, text: `${steps[i].label}\n인원 ${fmt(b.n)}명 · 이직 ${fmt(b.l)}명\n이직률 ${b.n ? pct(b.r) : '–'}` });
+    x += (b.cols + gapCols) * step;
+  });
+  frames.push({ type: 'line', x1: side, x2: W - side, y1: base + 4, y2: base + 4, color: COL.frame });
+  labels.push({ x: side, y: 66, text: '조건을 하나씩 더할수록', color: COL.sub, size: 11 });
+  labels.push({ x: side, y: 82, text: '블록은 작아지고 골드는 짙어진다', color: COL.sub, size: 11 });
+  return { targets, overlay: { labels, frames, hits, hollow: [], stair } };
+}
+
+// CHRO "where first": segments ranked by excess leavers over the company rate (n ≥ 30)
+function topSegments(limit = 5) {
+  const dims = ['grade', 'ot', 'tenureBand', 'ageBand', 'dept'];
+  const combos = [];
+  for (let a = 0; a < dims.length; a++) for (let b = a + 1; b < dims.length; b++) {
+    combos.push([dims[a], dims[b]]);
+    for (let c = b + 1; c < dims.length; c++) combos.push([dims[a], dims[b], dims[c]]);
+  }
+  const out = [];
+  for (const cmb of combos) {
+    const groups = new Map();
+    for (const e of D.emps) {
+      const key = cmb.map(k => k === 'ot' ? (e.ot ? 'Yes' : 'No') : e[k]).join('|');
+      (groups.get(key) || groups.set(key, []).get(key)).push(e);
+    }
+    for (const [key, list] of groups) {
+      if (list.length < 30) continue;
+      const s = stat(list), vals = key.split('|');
+      const f = { grade: '전체', ot: '전체', ageBand: '전체', dept: '전체', tenureBand: '전체' };
+      cmb.forEach((k, i) => { f[k] = vals[i]; });
+      out.push({ f, ...s, excess: s.l - s.n * S.rate, label: cmb.map((k, i) => k === 'ot' ? otLabel(vals[i]) : vals[i]).join(' · ') });
+    }
+  }
+  out.sort((a, b) => b.excess - a.excess);
+  return out.slice(0, limit);
+}
+
 /* ───────────────────────── 4. STATE & SCENES ───────────────────────── */
 let D = null, S = null;
 const state = { scene: 0, dim: 'grade', salaryMode: 'dept', ratio: 0.5, cost: 1, budget: null,
@@ -356,17 +473,31 @@ function scenarioHollow() {
 
 function render(scene, opts = {}) {
   clearTimeout(leaveTimer);
-  hollowSet = new Set();
+  hollowSet = new Set(); tilt = null; shakeAt = 0;
   document.getElementById('stage').classList.toggle('dim', scene === 9);
   let L;
   switch (scene) {
-    case 1:
-      L = layoutHeap();
-      // all dots start warm grey, leavers light up gold, then slide out
-      for (const [i, t] of L.targets) if (dots[i].e.left) t.c = COL.gold;
-      applyLayout(L, opts);
-      leaveTimer = setTimeout(() => { if (state.scene === 1) applyLayout(layoutHeap({ leaversOut: true })); }, reduceMotion ? 300 : 1100);
+    case 1: {
+      // 1) everyone in one block, leavers light up gold
+      applyLayout(layoutHeap('all'), opts);
+      if (reduceMotion) { leaveTimer = setTimeout(() => state.scene === 1 && applyLayout(layoutHeap('collapse')), 600); return; }
+      // 2) leavers scatter out to the left, slowly and one by one
+      leaveTimer = setTimeout(() => {
+        if (state.scene !== 1) return;
+        applyLayout(layoutHeap('scatter'));
+        // 3) the stayers tip over, then drop and land with a thud
+        leaveTimer = setTimeout(() => {
+          if (state.scene !== 1) return;
+          const L3 = layoutHeap('collapse');
+          applyLayout(L3);
+          const now = performance.now();
+          tilt = { start: now, px: L3.geom.x0 + L3.geom.cols * L3.geom.step, py: L3.geom.yB };
+          shakeAt = now + 260 + 0.72 * 900 + 40;
+          leaveTimer = setTimeout(() => { tilt = null; }, 1400);
+        }, 3300);
+      }, 1300);
       return;
+    }
     case 2: {
       const groups = uniq(D.emps, 'grade').sort().map(g => ({ label: g, items: dots.filter(d => d.e.grade === g), hi: g === 'G1' }));
       L = layoutBars(groups, 12); break;
@@ -387,10 +518,7 @@ function render(scene, opts = {}) {
       L = layoutBuilding('grade', { styleFn: d => isFocus(d.e) ? { c: d.e.left ? COL.gold : COL.sub, a: 1 } : { c: d.e.left ? COL.gold : COL.stay, a: 0.4 } });
       break;
     case 6: L = scenarioLayout(); hollowSet = scenarioHollow(); break;
-    case 7:
-      L = layoutBuilding('grade', { styleFn: d => filterMatch(d.e) ? { c: d.e.left ? COL.gold : COL.sub, a: 1 } : { c: d.e.left ? COL.gold : COL.stay, a: 0.35 } });
-      flashIds = new Set(dots.filter(d => filterMatch(d.e)).map(d => d.i)); flashUntil = performance.now() + DUR + 300;
-      break;
+    case 7: L = layoutStair(); break;
     case 8: case 9:
       L = layoutBuilding('grade'); break;
     default: return;
@@ -426,7 +554,7 @@ function fillText() {
   setV('corr', S.corr.toFixed(2));
   const t2 = stat(E.filter(e => isFocus(e) && e.tenureBand === '2년 이하'));
   setV('t2rate', pct(t2.r));
-  updateNote3(); updateSalaryText(); updateScenario(); buildFilters();
+  updateNote3(); updateSalaryText(); updateScenario(); buildFilters(); buildTopSegments();
   const t = D.loadedAt;
   const stamp = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
   $('#dataMeta').textContent = `DATA LOADED ${stamp} · GOOGLE SHEETS LIVE · ${fmt(S.N)} ROWS · ${D.cols} COLUMNS · 중복 ${D.dup} · 결측 ${D.missing}`;
@@ -475,7 +603,7 @@ function updateScenario() {
 }
 
 const FILTERS = [
-  ['grade', '직급'], ['ot', '야근'], ['ageBand', '나이대'], ['dept', '부서'], ['tenureBand', '근속'],
+  ['grade', '직급'], ['ot', '야근'], ['tenureBand', '근속'], ['ageBand', '나이대'], ['dept', '부서'],
 ];
 function buildFilters() {
   const box = $('#filters'); box.innerHTML = '';
@@ -491,6 +619,7 @@ function buildFilters() {
       sel.appendChild(o);
     }
     sel.value = state.filters[k];
+    sel.dataset.k = k;
     sel.addEventListener('change', () => { state.filters[k] = sel.value; updateDrill(); if (state.scene === 7) render(7); });
     lab.appendChild(sel); box.appendChild(lab);
   }
@@ -500,12 +629,29 @@ function updateDrill() {
   const g = D.emps.filter(filterMatch), s = stat(g);
   const avg = k => g.length ? (g.reduce((a, e) => a + e[k], 0) / g.length) : 0;
   $('#drill').innerHTML = `
-    <div><div class="mono label">그룹 이직률</div><div class="kpi-num mono gold">${s.n ? pct(s.r) : '–'}</div></div>
-    <div><div class="mono label">인원 · 이직자</div><div class="kpi-num mono">${fmt(s.n)} · ${fmt(s.l)}</div></div>
-    <div><div class="mono label">전체 이직자 중 비중</div><div class="kpi-num mono">${pct(s.l / S.L)}</div></div>
-    <div><div class="mono label">평균 근속 · 직무만족 · 워라밸</div><div class="kpi-num mono" style="font-size:20px">${avg('tenure').toFixed(1)}년 · ${avg('jsat').toFixed(2)} · ${avg('wlb').toFixed(2)}</div></div>`;
+    <div><div class="mono label">선택한 그룹 이직률</div><div class="kpi-num mono gold">${s.n ? pct(s.r) : '–'}</div>
+      <div class="mono small">전체 평균 ${pct(S.rate)}의 ${s.n && S.rate ? (s.r / S.rate).toFixed(1) : '–'}배</div></div>
+    <div><div class="mono label">인원 · 이직자 · 이직자 중 비중</div><div class="mono" style="font-size:18px;margin-top:6px">${fmt(s.n)}명 · ${fmt(s.l)}명 · ${pct(s.l / S.L)}</div>
+      <div class="mono small" style="margin-top:6px">평균 근속 ${avg('tenure').toFixed(1)}년 · 직무만족 ${avg('jsat').toFixed(2)} · 워라밸 ${avg('wlb').toFixed(2)}</div></div>`;
   $('#drillWarn').textContent = s.n < 30 ? `주의: 표본이 ${s.n}명으로 적어 해석에 주의가 필요합니다.` : '';
   $('#drillWarn').classList.toggle('gold', s.n < 30);
+}
+
+function buildTopSegments() {
+  const box = $('#topSeg'); box.innerHTML = '';
+  for (const t of topSegments()) {
+    const b = document.createElement('button');
+    b.className = 'seg-row';
+    b.innerHTML = `<span class="seg-name"></span><span class="mono gold">${pct(t.r)}</span><span class="mono small">${fmt(t.n)}명 · 초과 +${Math.round(t.excess)}</span>`;
+    b.querySelector('.seg-name').textContent = t.label;
+    b.addEventListener('click', () => {
+      state.filters = { ...t.f };
+      $$('#filters select').forEach(sel => { sel.value = state.filters[sel.dataset.k]; });
+      $$('#topSeg .seg-row').forEach(x => x.classList.toggle('on', x === b));
+      updateDrill(); if (state.scene === 7) render(7);
+    });
+    box.appendChild(b);
+  }
 }
 
 function countUp() {
